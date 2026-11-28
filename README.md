@@ -11,7 +11,7 @@
 | `ipinfo_lite.mmdb` | IPinfo 提供的原始 IPinfo Lite MMDB |
 | `ipinfo_lite_slim.mmdb` | 精简版 MMDB, 记录仅包含 `country_code` |
 
-精简版由 `cmd/build-slim` 生成, 保留原始库的全部 IP 网段, 删除 `country`, `continent`, `asn` 等无关字段. MMDB 查询树中的网段本身就是 IP 区间, 因此 `start_ip` 和 `end_ip` 不作为记录字段重复存储.
+精简版由 `cmd/build-slim` 生成, 覆盖原始库的全部 IP 范围, 删除 `country`, `continent`, `asn` 等无关字段. MMDB 查询树中的网段本身就是 IP 区间, 因此 `start_ip` 和 `end_ip` 不作为记录字段重复存储.
 
 ### 精简版字段
 
