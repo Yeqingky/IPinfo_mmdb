@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check upstream checksum
         id: check
@@ -65,7 +65,7 @@ jobs:
 
       - name: Set up Go
         if: steps.check.outputs.changed == 'true'
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -117,7 +117,7 @@ jobs:
           IPinfo Lite data snapshot for ${TAG}.
 
           - ipinfo_lite.mmdb: original database from IPinfo.
-          - ipinfo_lite_slim.mmdb: slim database containing only start_ip, end_ip and country_code.
+          - ipinfo_lite_slim.mmdb: slim database containing only country_code.
 
           Data source: https://ipinfo.io/lite (CC BY-SA 4.0)
           SHA256: ${SHA256}

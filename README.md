@@ -9,16 +9,14 @@
 | 文件 | 说明 |
 | --- | --- |
 | `ipinfo_lite.mmdb` | IPinfo 提供的原始 IPinfo Lite MMDB |
-| `ipinfo_lite_slim.mmdb` | 精简版 MMDB, 记录仅包含 `start_ip`, `end_ip`, `country_code` |
+| `ipinfo_lite_slim.mmdb` | 精简版 MMDB, 记录仅包含 `country_code` |
 
-精简版由 `cmd/build-slim` 生成. 它会合并相邻且国家代码相同的网段, 每条记录对应一个连续 IP 区间; 查询仍然按 IP 进行, 返回该 IP 所属区间的记录.
+精简版由 `cmd/build-slim` 生成, 保留原始库的全部 IP 网段, 删除 `country`, `continent`, `asn` 等无关字段. MMDB 查询树中的网段本身就是 IP 区间, 因此 `start_ip` 和 `end_ip` 不作为记录字段重复存储.
 
 ### 精简版字段
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `start_ip` | string | 连续 IP 区间的起始地址 |
-| `end_ip` | string | 连续 IP 区间的结束地址 |
 | `country_code` | string | ISO 3166-1 alpha-2 国家代码 |
 
 ## 版本与校验
