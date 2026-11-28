@@ -1,0 +1,132 @@
+name: Update IPinfo Lite MMDB
+
+on:
+  schedule:
+    - cron: "30 16 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ipinfo-lite-mmdb
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check upstream checksum
+        id: check
+        env:
+          IPINFO_TOKEN: ${{ secrets.IPINFO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          checksum=$(curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors \
+            --connect-timeout 10 --max-time 60 \
+            "https://ipinfo.io/data/ipinfo_lite.mmdb/checksums?token=${IPINFO_TOKEN}" \
+            | jq -r '.checksums.sha256')
+
+          if [[ ! "$checksum" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Unexpected upstream checksum: ${checksum}"
+            exit 1
+          fi
+
+          echo "sha=${checksum}" >> "$GITHUB_OUTPUT"
+          echo "tag=v$(date -u +%Y.%m.%d)" >> "$GITHUB_OUTPUT"
+
+          releases=$(gh release list --limit 1 --json tagName)
+          if [[ "$(jq 'length' <<<"$releases")" -eq 0 ]]; then
+            echo "No release exists yet."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          latest_tag=$(jq -r '.[0].tagName' <<<"$releases")
+          released=$(gh release view "$latest_tag" --json body --jq '.body' \
+            | grep -oiE 'sha256:[[:space:]]*[0-9a-f]{64}' | head -1 \
+            | sed -E 's/^sha256:[[:space:]]*//i' | tr -d '[:space:]' \
+            | tr '[:upper:]' '[:lower:]' || true)
+
+          if [[ "$released" == "$checksum" ]]; then
+            echo "Latest release already has checksum ${checksum}."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Checksum changed: ${released:-missing} -> ${checksum}."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Go
+        if: steps.check.outputs.changed == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Download database
+        if: steps.check.outputs.changed == 'true'
+        env:
+          IPINFO_TOKEN: ${{ secrets.IPINFO_TOKEN }}
+          SHA256: ${{ steps.check.outputs.sha }}
+        run: |
+          set -euo pipefail
+
+          ok=false
+          for attempt in 1 2 3; do
+            rm -f ipinfo_lite.mmdb
+            if curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors \
+                --connect-timeout 10 --max-time 600 \
+                -o ipinfo_lite.mmdb \
+                "https://ipinfo.io/data/ipinfo_lite.mmdb?token=${IPINFO_TOKEN}" \
+              && printf '%s  %s\n' "$SHA256" ipinfo_lite.mmdb | sha256sum -c --strict -; then
+              ok=true
+              break
+            fi
+            echo "Download attempt ${attempt} failed." >&2
+          done
+
+          if [[ "$ok" != "true" ]]; then
+            echo "::error::Could not download a database matching the upstream checksum."
+            exit 1
+          fi
+
+      - name: Build slim database
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          go build -trimpath -o build-slim ./cmd/build-slim
+          ./build-slim -src ipinfo_lite.mmdb -dst ipinfo_lite_slim.mmdb
+
+      - name: Publish release
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.check.outputs.tag }}
+          SHA256: ${{ steps.check.outputs.sha }}
+        run: |
+          set -euo pipefail
+
+          cat > release-notes.md <<EOF
+          IPinfo Lite data snapshot for ${TAG}.
+
+          - ipinfo_lite.mmdb: original database from IPinfo.
+          - ipinfo_lite_slim.mmdb: slim database containing only start_ip, end_ip and country_code.
+
+          Data source: https://ipinfo.io/lite (CC BY-SA 4.0)
+          SHA256: ${SHA256}
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ipinfo_lite.mmdb ipinfo_lite_slim.mmdb --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" ipinfo_lite.mmdb ipinfo_lite_slim.mmdb \
+              --title "$TAG" --target "$GITHUB_SHA" --notes-file release-notes.md
+          fi
